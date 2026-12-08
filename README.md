@@ -68,9 +68,9 @@ them, see below.
 
 1. **mbedtls 2.28** is built from source, because Haxe's ssl binding needs its headers
    to compile at all, even though nothing here uses it.
-2. **Haxe** is cloned from the `4.3-js_of_ocaml` branch of
-   [robknopf/haxe](https://github.com/robknopf/haxe/tree/4.3-js_of_ocaml): 4.3.7 plus
-   these commits, each its own:
+2. **Haxe** is cloned from the `patched-4.3` branch of
+   [robknopf/haxe](https://github.com/robknopf/haxe/tree/patched-4.3): 4.3.7 plus
+   these changes, each on its own `4.3/` branch:
    - the compilation server formats a module's skip reason only when printing it, in
      linear time ([haxe#13058](https://github.com/HaxeFoundation/haxe/pull/13058), in
      Haxe 5): the resident compiler below is that server;

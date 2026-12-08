@@ -21,11 +21,12 @@ consumer of it, not part of it.
   git; so is `editor/node_modules/`. Change editor dependencies in `editor/package.json`
   and commit the regenerated `package-lock.json`; `editor/entry.js` lists what the page uses. So are `build/` (2 GB)
   and `build-log.txt`.
-- Haxe changes are commits on the `4.3-js_of_ocaml` branch of Rob's fork
-  (`~/projects/github/robknopf/haxe`), one change per commit; `build.py` clones and
-  fetches it. Don't edit `build/haxe` and leave it there. The fork's `development` stays
-  identical to upstream; a change worth sending upstream goes on its own branch off
-  `development` as a PR, and is backported here as a commit. In that clone, run `git
+- Haxe changes live on Rob's fork (`~/projects/github/robknopf/haxe`): each change is its
+  own branch off `4.3_bugfix`, named `4.3/<change>`, and `patched-4.3` is `4.3_bugfix` plus
+  a merge of each; `build.py` clones and fetches `patched-4.3`. Don't edit `build/haxe` and
+  leave it there. The fork's `development` and `4.3_bugfix` stay identical to upstream; a
+  change worth sending upstream goes on its own branch off `development` as a PR, and its
+  backport is a `4.3/` branch merged into `patched-4.3`. In that clone, run `git
   submodule update` after every checkout (`extra/haxelib_src` differs between 4.3 and
   development) and stage files by name.
 - Commit messages: no attribution lines.

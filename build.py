@@ -2,7 +2,7 @@
 """
 Builds web/haxe.js: the Haxe compiler as JavaScript, for a page or node.
 
-    python3 build.py                         Haxe from robknopf/haxe's 4.3-js_of_ocaml branch
+    python3 build.py                         Haxe from robknopf/haxe's patched-4.3 branch
     python3 build.py --haxe-src ~/src/haxe   a local checkout of that branch instead (copied)
     python3 build.py --embed DIR:/lib/name   embed more files in the bundle's filesystem
     python3 build.py --hotreload ~/projects/github/whirlinggizmo/hotreload-hx
@@ -26,11 +26,11 @@ import argparse, filecmp, glob, gzip, json, os, re, shutil, subprocess, sys, tar
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, "build")
-# Haxe 4.3.7 with what a browser build needs, as commits on a branch of Rob's fork: the
+# Haxe 4.3.7 with what a browser build needs, as branches merged into patched-4.3 on Rob's fork: the
 # server's linear skip reasons (haxe#13058, in Haxe 5), eval's case tables as array
 # literals (haxe#13067, in Haxe 5), the server's resident mode, and a bytecode build
 HAXE_URL = "https://github.com/robknopf/haxe.git"
-HAXE_REF = "4.3-js_of_ocaml"
+HAXE_REF = "patched-4.3"
 MBEDTLS_URL = "https://github.com/Mbed-TLS/mbedtls/archive/refs/tags/v2.28.9.tar.gz"
 OPAM_VERSION = "2.3.0"
 OCAML = "ocaml-base-compiler.4.14.2"
@@ -298,7 +298,7 @@ def extension_ide():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--haxe-src", help="a local Haxe checkout (of the 4.3-js_of_ocaml branch) to copy instead of cloning it")
+    ap.add_argument("--haxe-src", help="a local Haxe checkout (of the patched-4.3 branch) to copy instead of cloning it")
     ap.add_argument("--embed", action="append", default=[], metavar="SRC:DEST", help="a file or directory to embed in the bundle's filesystem")
     ap.add_argument("--hotreload", metavar="DIR", help="embed hotreload-hx from DIR at /lib/hotreload")
     ap.add_argument("--embed-std", action="store_true", help="embed the standard library in the bundle instead of serving it from web/std")
