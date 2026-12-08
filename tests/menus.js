@@ -199,8 +199,8 @@ var fs = require("fs"), port = process.argv[2] || "9333", prefix = process.argv[
   await click(await box("#project-menu"));
   await click(await box("#build-file"));
   var opts = JSON.parse(await ev("JSON.stringify([...$('dialog-select').options].map(o => [o.value, o.disabled]))"));
-  step("Select Build File… lists the hxml files, those it can't build from turned off, and No hxml file", await ev("$('dialog-select').value") === "web-build.hxml"
-       && opts.some(function (o) { return o[0] === "web.hxml" && o[1]; }) && opts.some(function (o) { return o[0] === "" && !o[1]; })
+  step("Select Build File… lists the hxml files, those it can't build from turned off, and No hxml file", await ev("$('dialog-select').value") === "build.hxml"
+       && opts.some(function (o) { return o[0] === "dev.hxml" && o[1]; }) && opts.some(function (o) { return o[0] === "" && !o[1]; })
        && await ev("[...$('dialog-select').options].some(o => o.value === '' && o.textContent === 'None (src/ as class path, Main as main class)')"), opts);
   await ev("$('dialog-select').value = ''");
   await click(await box("#dialog-ok"));
@@ -209,14 +209,14 @@ var fs = require("fs"), port = process.argv[2] || "9333", prefix = process.argv[
        [await ev("$('where').textContent"), await ev("$('status').textContent")]);
   await click(await box("#project-menu"));
   await click(await box("#build-file"));
-  await ev("$('dialog-select').value = 'web-build.hxml'");
+  await ev("$('dialog-select').value = 'build.hxml'");
   await click(await box("#dialog-ok"));
   await sleep(2500);
-  step("and web-build.hxml again", /web-build\.hxml/.test(await ev("$('where').textContent")));
+  step("and build.hxml again", /build\.hxml/.test(await ev("$('where').textContent")));
 
   // ---- Project > Libraries… > Add Library…: not a library, refused in the dialog; a release, its lix
   // file written and -lib in the hxml, built with; then back as it was
-  var hxml0 = await ev("files['web-build.hxml']");
+  var hxml0 = await ev("files['build.hxml']");
   await click(await box("#project-menu"));
   await click(await box("#libraries"));
   await sleep(300);
@@ -229,21 +229,21 @@ var fs = require("fs"), port = process.argv[2] || "9333", prefix = process.argv[
   await click(await box("#dialog-ok"));
   var added = false;
   for (var w3 = 0; w3 < 60 && !added; w3++) { added = /format 3\.7\.0 added/.test(await ev("$('status').textContent")); if (!added) await sleep(250); }
-  step("a release: lix's file written, -lib format in web-build.hxml, built", added && await ev("'haxe_libraries/format.hxml' in files && files['web-build.hxml'].split('\\n').includes('-lib format')"),
+  step("a release: lix's file written, -lib format in build.hxml, built", added && await ev("'haxe_libraries/format.hxml' in files && files['build.hxml'].split('\\n').includes('-lib format')"),
        await ev("$('status').textContent"));
   var said = null;
   for (var w5 = 0; w5 < 25 && !said; w5++) { said = await ev("$('dialog').open && /added/.test($('dialog-title').textContent) ? [$('dialog-title').textContent].concat([...$('dialog-list').children].map((li) => li.textContent)) : null"); if (!said) await sleep(200); }
   step("and a dialog says so: source, files and size, what was written, the build", said && said[0] === "format 3.7.0 added"
        && /^Source: /.test(said[1]) && /^Files: \d+, \d/.test(said[2]) && said[3] === "Written: haxe_libraries/format.hxml"
-       && said[4] === "Build file: -lib format in web-build.hxml" && said[said.length - 1] === "Build: succeeded" && !(await ev("$('dialog-cancel').hidden === false")), said);
+       && said[4] === "Build file: -lib format in build.hxml" && said[said.length - 1] === "Build: succeeded" && !(await ev("$('dialog-cancel').hidden === false")), said);
   await key("Enter");
   var shown = false;
   for (var w4 = 0; w4 < 25 && !shown; w4++) { shown = await ev("$('libs').open && /format 3\\.7\\.0/.test($('libs-cached').textContent)"); if (!shown) await sleep(200); }
   step("and Libraries… shows again, the library in its cached list", shown);
   await ev("$('libs').close()");
-  await ev("(async () => { await deleteFolder('haxe_libraries'); await putFile('web-build.hxml', " + JSON.stringify(hxml0) + "); await build(); })()");
+  await ev("(async () => { await deleteFolder('haxe_libraries'); await putFile('build.hxml', " + JSON.stringify(hxml0) + "); await build(); })()");
   await sleep(1500);
-  step("and back as it was", !(await ev("'haxe_libraries/format.hxml' in files")) && await ev("files['web-build.hxml']") === hxml0);
+  step("and back as it was", !(await ev("'haxe_libraries/format.hxml' in files")) && await ev("files['build.hxml']") === hxml0);
 
   // ---- App: the program in a window of its own; it hot-reloads there; closing it brings
   // it back into the page

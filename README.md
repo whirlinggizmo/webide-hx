@@ -244,7 +244,7 @@ The page builds from one of the project's hxml files: the one picked in Project 
 hxml… (or by a click on "hxml:" in the header, which names it), or else `build.hxml`, or else the first at the project's top that builds
 JavaScript (then kept, so if it breaks later, its error shows rather than another file
 being used). With none, it's `src/` and the class `Main`. The example builds from hello's
-`web-build.hxml`. The page reads the hxml, including the hxml files it includes:
+`build.hxml`. The page reads the hxml, including the hxml files it includes:
 
 - its class paths decide which `.hx` files are code, and their packages;
 - its `--main` and `--js` say what to build and where (the program is served by the name

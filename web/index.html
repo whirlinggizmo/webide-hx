@@ -3976,7 +3976,7 @@ async function test() {
        { error: (b3.r.stderr || "").split("\n")[0], still, later });
   const marked = [];
   CM.forEachDiagnostic(view.state, (d, from) => marked.push({ line: view.state.doc.lineAt(from).number, text: view.state.sliceDoc(d.from, d.to), message: d.message, severity: d.severity }));
-  step("the error is marked in the editor, on its line and its text", marked.length === 1 && marked[0].line === 39 && marked[0].text === "oops"
+  step("the error is marked in the editor, on its line and its text", marked.length === 1 && marked[0].line === files["src/Hello.hx"].slice(0, files["src/Hello.hx"].indexOf("ticks++ oops;")).split("\n").length && marked[0].text === "oops"
        && view.state.doc.toString() === files["src/Hello.hx"], marked);
   step("the tree counts the error", document.querySelector('#tree button[data-name="src/Hello.hx"] .count').textContent === "1");
   files["src/Hello.hx"] = good;
@@ -4112,11 +4112,18 @@ async function test() {
   $("picker-filter").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   step("typing filters it; Enter goes to the name", $("picker").hidden && selected() === "onTick" && /function onTick/.test(view.state.doc.lineAt(view.state.selection.main.from).text), selected());
   const tickLine = files["src/Hello.hx"].slice(0, files["src/Hello.hx"].indexOf("function onTick")).split("\n").length;
+  // a second use in Main, in code this build doesn't compile (an #else branch). The compiler
+  // finds such a use only if what it calls types for another target too, and the example's
+  // Hello doesn't (it uses js.Browser): the use is left, and a rename's dialog names it
+  const mainHad = files["src/Main.hx"], tickCall = "js.Browser.window.setInterval(() -> Hello.onTick(), 250);";
   show("src/Main.hx");
+  files["src/Main.hx"] = mainHad.replace(tickCall, "#if js\n\t\t" + tickCall + "\n\t\t#else\n\t\tHello.onTick();\n\t\t#end");
+  const mainElse = await save();
+  step("the example's Main with a use in an #else branch builds", mainHad.includes(tickCall) && mainElse.ok, mainElse.ok ? null : mainElse.r.stderr);
   await findReferences("src/Main.hx", view, files["src/Main.hx"].indexOf("Hello.onTick") + 8);
   const refsSaid = pickerSays(".what");
-  step("Find References: the definition, then each use in every file (an #else branch's too)", $("picker-title").textContent === "2 references to onTick"
-       && refsSaid.length === 3 && refsSaid[0] === `src/Hello.hx:${tickLine} (definition)` && refsSaid.slice(1).every((r) => r.startsWith("src/Main.hx:")), [$("picker-title").textContent, refsSaid]);
+  step("Find References: the definition, then each use the build compiles, in every file", $("picker-title").textContent === "1 reference to onTick"
+       && refsSaid.length === 2 && refsSaid[0] === `src/Hello.hx:${tickLine} (definition)` && refsSaid.slice(1).every((r) => r.startsWith("src/Main.hx:")), [$("picker-title").textContent, refsSaid]);
   document.querySelector("#picker-list li").click();
   step("a click goes there", $("picker").hidden && current === "src/Hello.hx" && selected() === "onTick");
   // a rename's dialog, answered
@@ -4129,25 +4136,26 @@ async function test() {
   };
   const helloWas = files["src/Hello.hx"], mainWas = files["src/Main.hx"];
   const ticking = lastTicks(frameLog(), "Howdy again");
-  // from a use in Main: the compiler finds Main's #else use too (code of another target, in the file asked about)
+  // from a use in Main: its #else use isn't this build's code, so it's said and left
   show("src/Main.hx");
   const rt = renameSymbol("src/Main.hx", view, files["src/Main.hx"].indexOf("Hello.onTick") + 8);
   const rtSaid = await answerRename("onTock");
   const rtr = await rt;
-  step("Rename symbol: the definition and every use, in every file; it builds", rtSaid === "3 places in 2 files." && rtr && rtr.ok
-       && !/onTick/.test(files["src/Hello.hx"] + files["src/Main.hx"]) && (files["src/Main.hx"].match(/Hello\.onTock\(\)/g) || []).length === 2, [rtSaid, rtr && rtr.ok]);
+  const elseLine = mainWas.slice(0, mainWas.lastIndexOf("Hello.onTick")).split("\n").length;
+  step("Rename symbol: the definition and every use, in every file; a use the build does not compile is named in the dialog, and left; it builds",
+       /^2 places in 2 files\. Unchanged \(.*\): src\/Main\.hx:(\d+)\.$/.test(rtSaid || "") && rtSaid.endsWith(`src/Main.hx:${elseLine}.`) && rtr && rtr.ok
+       && !/onTick/.test(files["src/Hello.hx"]) && files["src/Main.hx"] === mainWas.replace("Hello.onTick", "Hello.onTock"), [rtSaid, rtr && rtr.ok]);
   const ticked = await until(() => { const t = lastTicks(frameLog(), "Howdy again"); return t && ticking && t.ticks > ticking.ticks + 2 ? t : null; }, 10000);
   step("and the app goes on, calling it by its new name", ticked, ticked);
-  // from the definition: Main's #else use isn't this build's code, so it's said and left
+  // and back, from the definition
   show("src/Hello.hx");
   const rb = renameSymbol("src/Hello.hx", view, files["src/Hello.hx"].indexOf("function onTock") + 10);
   const rbSaid = await answerRename("onTick");
   await rb;
-  const elseLine = mainWas.slice(0, mainWas.lastIndexOf("Hello.onTick")).split("\n").length;
-  step("from the definition: a use the build does not compile is named in the dialog, and left", /^2 places in 2 files\. Unchanged \(.*\): src\/Main\.hx:(\d+)\.$/.test(rbSaid || "")
-       && rbSaid.endsWith(`src/Main.hx:${elseLine}.`) && files["src/Hello.hx"] === helloWas && files["src/Main.hx"] === mainWas.replace(/Hello\.onTick\(\);(?![^]*Hello\.onTick)/, "Hello.onTock();"), rbSaid);
+  step("renamed back from the definition: both files as they were", rbSaid === "2 places in 2 files."
+       && files["src/Hello.hx"] === helloWas && files["src/Main.hx"] === mainWas, rbSaid);
   show("src/Main.hx");
-  files["src/Main.hx"] = mainWas;
+  files["src/Main.hx"] = mainHad;
   await save();
   // a class that names its module: its file and its imports too
   await newFile("src/util/Thing.hx", "package util;\n\nclass Thing {\n\tpublic static function make():Thing\n\t\treturn new Thing();\n\n\tpublic function new() {}\n}\n");
@@ -4207,32 +4215,31 @@ async function test() {
   const skipName = await newFile("out/x.txt").then(() => "made", (e) => e.message);
   step("a name outside the project (a build output) is refused", /excluded from the project/.test(skipName), skipName);
 
-  // ---- the build file: the example's web-build.hxml (the one that builds JavaScript)
-  step("the build comes from web-build.hxml, the hxml that builds JavaScript", buildConfig().file === "web-build.hxml"
-       && $("where").textContent.includes("web-build.hxml"), $("where").textContent);
-  // (debug.hxml's unpinned -lib: refused on the web; the extension asks haxelib for its newest)
-  step("the others are refused, each with why", /--run/.test(parseHxml("web.hxml").error.message) && (IN_EXTENSION || /-lib hxcpp-debug-server/.test(parseHxml("debug.hxml").error.message))
-       && /--cpp/.test(parseHxml("release.hxml").error.message), [parseHxml("web.hxml").error.message, parseHxml("release.hxml").error.message]);
+  // ---- the build file: the example's build.hxml (the one that builds JavaScript)
+  step("the build comes from build.hxml, the hxml that builds JavaScript", buildConfig().file === "build.hxml"
+       && $("where").textContent.includes("build.hxml"), $("where").textContent);
+  // (dev.hxml runs hotreload's dev server, which the page stands in for)
+  step("dev.hxml is refused, with why", /--run/.test((parseHxml("dev.hxml").error || {}).message || ""), (parseHxml("dev.hxml").error || {}).message);
   // an hxml the page can't use: said on its line; fixed, it builds
-  const hxml = files["web-build.hxml"];
-  show("web-build.hxml");
-  files["web-build.hxml"] = hxml + "--cwd elsewhere\n";
+  const hxml = files["build.hxml"];
+  show("build.hxml");
+  files["build.hxml"] = hxml + "--cwd elsewhere\n";
   const hb = await save();
-  const hd = diagnostics.get("web-build.hxml") || [];
+  const hd = diagnostics.get("build.hxml") || [];
   step("an hxml line the page can't do fails the build, marked on that line", !hb.ok && hd.length === 1 && /--cwd/.test(hd[0].message)
        && hd[0].line === hxml.split("\n").length, hd);
-  files["web-build.hxml"] = hxml;
+  files["build.hxml"] = hxml;
   const hf = await save();
-  step("fixed, it builds", hf.ok && (diagnostics.get("web-build.hxml") || []).length === 0, hf.ok ? null : hf.r.stderr);
+  step("fixed, it builds", hf.ok && (diagnostics.get("build.hxml") || []).length === 0, hf.ok ? null : hf.r.stderr);
   // another class path: its .hx files are code, packaged from it
-  files["web-build.hxml"] = hxml + "-cp lib\n";
+  files["build.hxml"] = hxml + "-cp lib\n";
   const hc = await save();
   const tool = await newFile("lib/tools/Tool.hx");
   step("a class path added in the hxml: its files are code, their package from it", hc.ok && tool.ok && isCode("lib/tools/Tool.hx")
        && files["lib/tools/Tool.hx"] === "package tools;\n\nclass Tool {\n}\n", files["lib/tools/Tool.hx"]);
   await deleteFolder("lib");
-  show("web-build.hxml");
-  files["web-build.hxml"] = hxml;
+  show("build.hxml");
+  files["build.hxml"] = hxml;
   await save();
   // none: src/ and Main
   localStorage.setItem(buildChoiceKey(), "");
@@ -4244,11 +4251,11 @@ async function test() {
   // ---- libraries: a haxelib release, pinned in the hxml (through serve.py's relay, since
   // haxelib doesn't let pages read its files); the same library pinned to a GitHub commit
   // by lix's haxe_libraries file (through jsDelivr); what can't be had, said on its line
-  const base = files["web-build.hxml"], hello0 = files["src/Hello.hx"];
+  const base = files["build.hxml"], hello0 = files["src/Hello.hx"];
   // the Adler-32 of "abc" is 0x024d0127
   await newFile("src/UsesFormat.hx", "class UsesFormat {\n\tpublic static function check():Bool {\n\t\tvar a = new format.tools.Adler32();\n\t\ta.update(haxe.io.Bytes.ofString(\"abc\"), 0, 3);\n\t\tvar expected = haxe.io.Bytes.alloc(4);\n\t\texpected.set(0, 0x02); expected.set(1, 0x4d); expected.set(2, 0x01); expected.set(3, 0x27);\n\t\treturn a.equals(format.tools.Adler32.read(new haxe.io.BytesInput(expected)));\n\t}\n}\n");
-  show("web-build.hxml");
-  files["web-build.hxml"] = base + "-lib format:3.7.0\n";
+  show("build.hxml");
+  files["build.hxml"] = base + "-lib format:3.7.0\n";
   await save();
   show("src/Hello.hx");
   files["src/Hello.hx"] = hello0.replace('say("hello: reloaded ¡olé! ✓");', 'say("hello: reloaded ¡olé! ✓"); say("adler " + UsesFormat.check());');
@@ -4262,8 +4269,8 @@ async function test() {
   // lix: the same library, pinned to a commit, from GitHub through jsDelivr
   const sha = "775a06f0a7aa64cbd060b5c3ba62f65d7fed684a";
   await newFile("haxe_libraries/format.hxml", `# @install: lix --silent download "gh://github.com/HaxeFoundation/format#${sha}" into format/3.7.0/github/${sha}\n-cp \${HAXE_LIBCACHE}/format/3.7.0/github/${sha}/\n-D format=3.7.0\n`);
-  show("web-build.hxml");
-  files["web-build.hxml"] = base + "-lib format\n";
+  show("build.hxml");
+  files["build.hxml"] = base + "-lib format\n";
   const lx = await save();
   // a changed build file starts the program over; an edit then reloads it, which says the check again
   show("src/Hello.hx");
@@ -4290,15 +4297,15 @@ async function test() {
        && /^library format 3\.7\.0 · format\/tools\/Adler32\.hx/.test($("viewing-what").textContent) && view.state.readOnly, [libraryView && libraryView.path, $("viewing-what").textContent]);
   $("viewing-close").click();
   // what can't be had: on its line
-  files["web-build.hxml"] = base + "-lib nosuchlib\n";
+  files["build.hxml"] = base + "-lib nosuchlib\n";
   const nv = await save();
-  const nvd = diagnostics.get("web-build.hxml") || [];
+  const nvd = diagnostics.get("build.hxml") || [];
   // (the extension asks haxelib for the newest, which hasn't this one)
   step("-lib without a version, nor a lix file: asked to pin one (in the extension, haxelib's answer), on its line", !nv.ok && nvd.length === 1 && (IN_EXTENSION ? /haxelib: No such Project/ : /no version\. Pin/).test(nvd[0].message), nvd);
-  files["web-build.hxml"] = base + "-lib nosuchlib:9.9.9\n";
+  files["build.hxml"] = base + "-lib nosuchlib:9.9.9\n";
   const nd = await save();
-  step("a release that can't be downloaded: said, with what to do", !nd.ok && (IN_EXTENSION ? /release not found on haxelib/ : /download not possible here.*Add Library Zip/).test((diagnostics.get("web-build.hxml") || [{}])[0].message || ""),
-       (diagnostics.get("web-build.hxml") || [{}])[0].message);
+  step("a release that can't be downloaded: said, with what to do", !nd.ok && (IN_EXTENSION ? /release not found on haxelib/ : /download not possible here.*Add Library Zip/).test((diagnostics.get("build.hxml") || [{}])[0].message || ""),
+       (diagnostics.get("build.hxml") || [{}])[0].message);
   // the hash: a different download for the same source is refused
   const pinned = await storeLibrary({ name: "x", source: "haxelib:/format#3.7.0", dir: "x/0/test", at: null }, { files: {}, hash: "something else", from: "a test" }).then(() => "stored", (e) => e.message);
   step("a download that isn't what was had before is refused", /refused/.test(pinned), pinned);
@@ -4327,7 +4334,7 @@ async function test() {
   const withFormat = withLib(base, "format");
   step("-lib goes in the hxml once (after its other -lib or class paths, else at the end)", withFormat.split("\n").filter((l) => l === "-lib format").length === 1 && withLib(withFormat, "format") === withFormat
        && withLib(base + "-lib format:3.7.0\n", "format") === base + "-lib format:3.7.0\n", withFormat);
-  await putFile("web-build.hxml", withFormat);
+  await putFile("build.hxml", withFormat);
   const ab = await build();
   // the program started over; an edit reloads it, which says the check again
   show("src/Hello.hx");
@@ -4360,7 +4367,7 @@ async function test() {
   const fetchedBefore = performance.getEntriesByType("resource").length;
   row("format 3.7.0haxelib").querySelector("button").click(); // Use (the project has format from GitHub: replace)
   if (await until(() => $("dialog").open && /Replace/.test($("dialog-title").textContent), 5000)) $("dialog-ok").click();
-  const used = await until(() => /haxelib:\/format#3\.7\.0/.test(files["haxe_libraries/format.hxml"] || "") && files["web-build.hxml"].split("\n").includes("-lib format") && !activity && "yes", 15000);
+  const used = await until(() => /haxelib:\/format#3\.7\.0/.test(files["haxe_libraries/format.hxml"] || "") && files["build.hxml"].split("\n").includes("-lib format") && !activity && "yes", 15000);
   step("Use: a downloaded library into the project (lix's file, -lib), nothing downloaded", used
        && !performance.getEntriesByType("resource").slice(fetchedBefore).some((e) => /\/files\/3\.0\/|jsdelivr|codeload/.test(e.name)), files["haxe_libraries/format.hxml"]);
   await showLibraries();
@@ -4376,7 +4383,7 @@ async function test() {
     const unknown = await haxelibNewest("nosuchlib-webide", null).then(() => "found", (e) => e.message);
     step("one haxelib doesn't have: said", /haxelib: No such Project/.test(unknown), unknown);
     await deleteFile("haxe_libraries/format.hxml");
-    await putFile("web-build.hxml", base + "-lib format\n");
+    await putFile("build.hxml", base + "-lib format\n");
     const un = await build();
     step("-lib format with no version: built with the newest, and the output says so", un.ok && $("out").textContent.includes(`format: haxelib's newest, ${newest}`), un.ok ? [$("out").textContent, buildConfig().notes] : un.r.stderr);
     const bare = await addLibrary("format", async () => true).catch((e) => e.message);
@@ -4388,8 +4395,8 @@ async function test() {
   files["src/Hello.hx"] = hello0;
   await save();
   await deleteFile("src/UsesFormat.hx");
-  show("web-build.hxml");
-  files["web-build.hxml"] = base;
+  show("build.hxml");
+  files["build.hxml"] = base;
   const back2 = await save();
   step("and back without libraries", back2.ok, back2.ok ? null : back2.r.stderr);
   // Remove all (in Libraries…): the downloads go; the project's files stay, in the
