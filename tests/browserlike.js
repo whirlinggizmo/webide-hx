@@ -1,7 +1,7 @@
 // runs web/haxe.js in node as a page would: a fake process object, sources in the pseudo filesystem.
 //     node tests/browserlike.js
 var fs = require("fs");
-var src = fs.readFileSync(__dirname + "/../web/src/Hello.hx", "utf8");
+var src = fs.readFileSync(__dirname + "/../web/checks/src/Hello.hx", "utf8");
 globalThis.jsoo_fs_tmp = [{ name: "/static/Hello.hx", content: src }];
 // the standard library from web/std, read as the compiler asks (a page fetches it)
 var stdDir = __dirname + "/../web/std/";
