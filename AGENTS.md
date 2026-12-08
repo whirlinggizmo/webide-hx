@@ -35,8 +35,9 @@ consumer of it, not part of it.
 
 - Without a browser: `node tests/browserlike.js` runs the bundle in node as a page would
   (the quickest check that a stub change didn't break startup); `node tests/resident.js`
-  drives the resident compiler through edits; `node tests/run.js DIR args...` runs any
-  build in the in-memory filesystem (add `--times` for a phase breakdown).
+  drives the resident compiler through edits; `node tests/macros.js` builds macros that use
+  `haxe.Timer` (which makes eval's event loop, on the stand-ins for libuv); `node tests/run.js
+  DIR args...` runs any build in the in-memory filesystem (add `--times` for a phase breakdown).
 - Over HTTPS (another device, or to test the page as a LAN visitor sees it): on Rob's
   machine `coinspinner` the certificate is `~/keys/coinspinner/cert.pem` with
   `privkey.pem` (names localhost, coinspinner(.local), 192.168.1.200/.201; CA in

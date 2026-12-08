@@ -4100,6 +4100,19 @@ async function test() {
   const back = await save();
   step("and builds again without it", back.ok, back.ok ? null : back.r.stderr);
 
+  // ---- a macro that uses haxe.Timer: mentioning it makes eval's event loop (on libuv, which
+  // the compiler here has stand-ins for); as in a native Haxe, the time is given and a timer
+  // made in a macro never fires
+  await newFile("src/Clock.hx", "class Clock {\n\tpublic static macro function ticking() {\n\t\tvar t = haxe.Timer.stamp();\n\t\thaxe.Timer.delay(function() throw 'the delayed call ran', 0);\n\t\tvar timer = new haxe.Timer(1);\n\t\ttimer.run = function() throw 'the timer ran';\n\t\treturn macro $v{t > 1e9};\n\t}\n}\n");
+  show("src/Hello.hx");
+  files["src/Hello.hx"] = files["src/Hello.hx"].replace('say("hello: reloaded ¡olé! ✓");', 'say("hello: reloaded ¡olé! ✓"); say("the clock in a macro: " + Clock.ticking());');
+  const clock = await save();
+  step("a macro that uses haxe.Timer (stamp, delay, a timer) builds, and its time is one", clock.ok && await until(() => frameLog().includes("the clock in a macro: true"), 15000), clock.ok ? null : clock.r.stderr);
+  files["src/Hello.hx"] = files["src/Hello.hx"].replace(' say("the clock in a macro: " + Clock.ticking());', "");
+  await save();
+  const unclock = await deleteFile("src/Clock.hx");
+  step("and builds again, the macro gone", unclock.ok, unclock.ok ? null : unclock.r.stderr);
+
   // ---- Go to symbol, Find References, Rename symbol
   const pickerSays = (sel) => [...document.querySelectorAll("#picker-list li " + sel)].map((e) => e.textContent);
   const selected = () => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);

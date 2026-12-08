@@ -17,6 +17,7 @@
    (import "env" "caml_string_of_jsbytes" (func $of_jsbytes (param (ref eq)) (result (ref eq))))
    (import "env" "Int64_val" (func $int64_val (param (ref eq)) (result i64)))
    (import "env" "caml_copy_nativeint" (func $caml_copy_nativeint (param i32) (result (ref eq))))
+   (import "env" "Nativeint_val" (func $nativeint_val (param (ref eq)) (result i32)))
    (import "env" "caml_failwith" (func $failwith (param (ref eq))))
    (import "env" "caml_raise_not_found" (func $raise_not_found))
    (import "env" "caml_named_value" (func $named_value (param (ref eq)) (result (ref null eq))))
@@ -141,9 +142,90 @@
    (func (export "hx_get_ssl_preset_flags") (param (ref eq)) (result (ref eq)) (array.new_fixed $block 1 (ref.i31 (i32.const 0))))
    (func (export "hx_get_ssl_transport_flags") (param (ref eq)) (result (ref eq)) (array.new_fixed $block 1 (ref.i31 (i32.const 0))))
 
-   ;; ctypes: a C string read at startup (luv's version suffix), and a buffer's address
+   ;; ctypes: a C string read at startup (luv's version suffix)
    (func (export "ctypes_string_of_cstring") (param (ref eq)) (result (ref eq)) (array.new_fixed $bytes 0))
-   (func (export "ctypes_block_address") (param (ref eq)) (result (ref eq)) (call $caml_copy_nativeint (i32.const 0)))
+
+   ;; ---- ctypes' memory, as far as luv's handles need it. An address is a number (a
+   ;; nativeint, as ctypes has it), counted up from 1, and each has one cell here: what
+   ;; ctypes_allocate made (a handle: its cell is its data pointer) or an OCaml value kept
+   ;; for C (ctypes' roots). luv puts a handle's OCaml references (its callbacks, itself) in
+   ;; a root, and the root's address in the handle's data pointer, as the handle is made;
+   ;; it reads them back to set a callback. With these, a loop, an async and a timer can be
+   ;; made, as eval's sys.thread.Thread does when a macro mentions haxe.Timer; nothing runs
+   ;; them (a timer made in a macro never fires in a native Haxe either). A cell is never
+   ;; given back: a build makes a few.
+   (global $cells (mut (ref $block)) (array.new $block (ref.i31 (i32.const 0)) (i32.const 64)))
+   (global $cell_count (mut i32) (i32.const 1))
+   (func $cell_new (param $v (ref eq)) (result (ref eq))
+      (local $id i32) (local $n i32) (local $bigger (ref $block))
+      (local.set $id (global.get $cell_count))
+      (local.set $n (array.len (global.get $cells)))
+      (if (i32.ge_u (local.get $id) (local.get $n))
+         (then
+            (local.set $bigger (array.new $block (ref.i31 (i32.const 0)) (i32.shl (local.get $n) (i32.const 1))))
+            (array.copy $block $block (local.get $bigger) (i32.const 0) (global.get $cells) (i32.const 0) (local.get $n))
+            (global.set $cells (local.get $bigger))))
+      (array.set $block (global.get $cells) (local.get $id) (local.get $v))
+      (global.set $cell_count (i32.add (local.get $id) (i32.const 1)))
+      (call $caml_copy_nativeint (local.get $id)))
+   ;; an address as a cell's index, or 0 (null, a placeholder, or not one of ours)
+   (func $cell_of (param $a (ref eq)) (result i32)
+      (local $id i32)
+      (if (ref.test (ref i31) (local.get $a)) (then (return (i32.const 0))))
+      (local.set $id (call $nativeint_val (local.get $a)))
+      (if (result i32) (i32.lt_u (local.get $id) (global.get $cell_count)) (then (local.get $id)) (else (i32.const 0))))
+   ;; a pointer reaches a stub as ctypes' record of it: the address is its second field
+   (func $address (param $p (ref eq)) (result (ref eq))
+      (if (ref.test (ref $block) (local.get $p))
+         (then (if (i32.gt_u (array.len (ref.cast (ref $block) (local.get $p))) (i32.const 2))
+            (then (return (array.get $block (ref.cast (ref $block) (local.get $p)) (i32.const 2)))))))
+      (ref.i31 (i32.const 0)))
+   (func $get_data (param $h (ref eq)) (result (ref eq))
+      (local $id i32) (local $d (ref eq))
+      (local.set $id (call $cell_of (call $address (local.get $h))))
+      (local.set $d (array.get $block (global.get $cells) (local.get $id)))
+      (if (result (ref eq)) (i32.or (i32.eqz (local.get $id)) (ref.test (ref i31) (local.get $d)))
+         (then (call $caml_copy_nativeint (i32.const 0))) (else (local.get $d))))
+   (func $set_data (param $h (ref eq)) (param $d (ref eq)) (result (ref eq))
+      (local $id i32)
+      (local.set $id (call $cell_of (call $address (local.get $h))))
+      (if (local.get $id) (then (array.set $block (global.get $cells) (local.get $id) (call $address (local.get $d)))))
+      (ref.i31 (i32.const 0)))
+   (func (export "ctypes_allocate") (param (ref eq)) (param (ref eq)) (result (ref eq)) (call $cell_new (ref.i31 (i32.const 0))))
+   (func (export "ctypes_block_address") (param $b (ref eq)) (result (ref eq))
+      (if (result (ref eq)) (ref.test (ref i31) (local.get $b)) (then (call $caml_copy_nativeint (i32.const 0))) (else (local.get $b))))
+   (func (export "ctypes_caml_roots_create") (param $v (ref eq)) (result (ref eq)) (call $cell_new (local.get $v)))
+   (func (export "ctypes_caml_roots_get") (param $a (ref eq)) (result (ref eq)) (array.get $block (global.get $cells) (call $cell_of (local.get $a))))
+   (func (export "ctypes_caml_roots_release") (param $a (ref eq)) (result (ref eq))
+      (local $id i32)
+      (local.set $id (call $cell_of (local.get $a)))
+      (if (local.get $id) (then (array.set $block (global.get $cells) (local.get $id) (ref.i31 (i32.const 0)))))
+      (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_31_uv_handle_get_data") (param (ref eq)) (result (ref eq)) (call $get_data (local.get 0)))
+   (func (export "luv_stub_32_uv_handle_set_data") (param (ref eq)) (param (ref eq)) (result (ref eq)) (call $set_data (local.get 0) (local.get 1)))
+   (func (export "luv_stub_34_uv_req_get_data") (param (ref eq)) (result (ref eq)) (call $get_data (local.get 0)))
+   (func (export "luv_stub_35_uv_req_set_data") (param (ref eq)) (param (ref eq)) (result (ref eq)) (call $set_data (local.get 0) (local.get 1)))
+   ;; libuv's own calls on a loop, an async, a timer and any handle: accepted, nothing done
+   ;; (0: done, false, or no value)
+   (func (export "luv_stub_7_uv_loop_init") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_9_uv_loop_close") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_11_uv_loop_alive") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_12_uv_stop") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_16_uv_update_time") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_blocking_1_uv_run") (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_21_uv_is_active") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_22_uv_is_closing") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_23_uv_close") (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_24_uv_ref") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_25_uv_unref") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_26_uv_has_ref") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_30_uv_handle_get_loop") (param (ref eq)) (result (ref eq)) (call $caml_copy_nativeint (i32.const 0)))
+   (func (export "luv_stub_37_uv_timer_init") (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_38_uv_timer_start") (param (ref eq)) (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_39_uv_timer_stop") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_40_uv_timer_again") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_57_uv_async_init") (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
+   (func (export "luv_stub_58_uv_async_send") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
 
    ;; threads and mutexes: no-ops, as in stubs.js (the compiler is single-threaded here)
    (func (export "caml_thread_initialize") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
@@ -197,8 +279,8 @@
    (func (export "sys_getch") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
    (func (export "ml_objsize") (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
 
-   ;; integers' unsigned values and ctypes' buffers: made as their modules load, never used by
-   ;; the compiler; a placeholder each
+   ;; integers' unsigned values: made as their modules load, never used by the compiler; a
+   ;; placeholder each
    (func (export "integers_uint32_of_string") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
    (func (export "integers_uint32_of_int") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
    (func (export "integers_uint64_of_int") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
@@ -207,7 +289,6 @@
    (func (export "integers_uint64_of_int64") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
    (func (export "integers_uint32_max") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
    (func (export "integers_uint64_max") (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
-   (func (export "ctypes_allocate") (param (ref eq)) (param (ref eq)) (result (ref eq)) (ref.i31 (i32.const 0)))
 
    ;; pointers, as ctypes has them: raw addresses (nativeint); luv's callbacks are never called
    (func (export "luv_stub_129_luv_get_send_trampoline") (param (ref eq)) (result (ref eq)) (call $caml_copy_nativeint (i32.const 0)))

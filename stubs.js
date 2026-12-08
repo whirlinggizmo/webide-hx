@@ -417,7 +417,8 @@ function integers_ptrdiff_t_size(u) { return 8; }
 //Provides: integers_uintptr_t_size
 function integers_uintptr_t_size(u) { return 8; }
 
-// libuv (eval's sockets, timers, processes): nothing here; every call is a no-op returning 0
+// libuv (eval's sockets, timers, processes): nothing runs here; every call is a no-op
+// returning 0, but for a handle's data pointer (uv_handle_get_data, below)
 //Provides: luv_stub_100_uv_pipe_open
 function luv_stub_100_uv_pipe_open() { return 0; }
 //Provides: luv_stub_101_uv_pipe_connect
@@ -802,16 +803,22 @@ function luv_stub_29_uv_fileno() { return 0; }
 function luv_stub_2_uv_err_name_r() { return 0; }
 //Provides: luv_stub_30_uv_handle_get_loop
 function luv_stub_30_uv_handle_get_loop() { return 0; }
+// A handle's data pointer is kept (on the object ctypes_allocate made for the handle): luv
+// puts the handle's OCaml references there (its callbacks, itself) as it's made, and reads
+// them back to set a callback. With it, a loop, an async and a timer can be made (as eval's
+// sys.thread.Thread does when a macro mentions haxe.Timer); nothing runs them.
+// (A pointer reaches a stub as ctypes' record of it, the address its second field; here an
+// address is the object ctypes_allocate or ctypes_caml_roots_create made.)
 //Provides: luv_stub_31_uv_handle_get_data
-function luv_stub_31_uv_handle_get_data() { return 0; }
+function luv_stub_31_uv_handle_get_data(h) { var a = h[2]; return a && a.data !== undefined ? a.data : 0; }
 //Provides: luv_stub_32_uv_handle_set_data
-function luv_stub_32_uv_handle_set_data() { return 0; }
+function luv_stub_32_uv_handle_set_data(h, d) { var a = h[2]; if (a && typeof a === "object") a.data = d[2]; return 0; }
 //Provides: luv_stub_33_uv_cancel
 function luv_stub_33_uv_cancel() { return 0; }
 //Provides: luv_stub_34_uv_req_get_data
-function luv_stub_34_uv_req_get_data() { return 0; }
+function luv_stub_34_uv_req_get_data(r) { var a = r[2]; return a && a.data !== undefined ? a.data : 0; }
 //Provides: luv_stub_35_uv_req_set_data
-function luv_stub_35_uv_req_set_data() { return 0; }
+function luv_stub_35_uv_req_set_data(r, d) { var a = r[2]; if (a && typeof a === "object") a.data = d[2]; return 0; }
 //Provides: luv_stub_36_luv_get_timer_trampoline
 function luv_stub_36_luv_get_timer_trampoline() { return 0; }
 //Provides: luv_stub_37_uv_timer_init
