@@ -32,6 +32,9 @@ def main():
     subprocess.run(["rsync", "-az", "--delete", "--exclude", "report*.json",
                     WEB + "/", f"{host}:{path}/web/"], check=True)
     print(f"copied the service and web/ to {host}:{path}")
+    # the two sites come from the server's own .env (README.md), which isn't copied from here
+    if subprocess.run(["ssh", host, f"test -f '{path}/.env'"]).returncode != 0:
+        print(f"note: {host}:{path}/.env isn't there: WEBIDE_RUNNER and WEBIDE_IDE are empty, so the app runs on the IDE's own origin")
     if "--up" in sys.argv:
         # recreated, not just started: nginx renders its config from the template only when the
         # container starts, so a changed nginx.conf.template needs a new container

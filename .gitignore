@@ -12,3 +12,5 @@ web/example/
 editor/node_modules/
 web/vendor/
 web/std.json.gz
+# the server's own settings (hosting/.env.example); never from here
+hosting/.env
